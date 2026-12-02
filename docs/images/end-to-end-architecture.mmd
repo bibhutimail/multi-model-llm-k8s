@@ -1,0 +1,55 @@
+graph TB
+  USER(["User<br/>Browser or API client"])
+
+  subgraph MAC["MacBook — access"]
+    PF_UI["kubectl port-forward<br/>127.0.0.1:8501 → llm-ui"]
+    PF_API["kubectl port-forward optional<br/>127.0.0.1:8080 → llm-router"]
+  end
+
+  subgraph K8S["Kubernetes — Minikube namespace llm-lab"]
+    direction TB
+
+    subgraph UI_TIER["UI tier"]
+      SVC_UI["Service llm-ui<br/>ClusterIP :8501"]
+      POD_UI["Pod llm-ui<br/>Streamlit ui/app.py"]
+    end
+
+    subgraph API_TIER["Router API tier"]
+      SVC_R["Service llm-router<br/>ClusterIP :8080"]
+      POD_R["Pod llm-router<br/>FastAPI app/main.py"]
+    end
+
+    subgraph ROUTE["Intelligent routing inside pod"]
+      direction LR
+      CHAT["POST /chat"]
+      CLASS["classifier.py<br/>fast vs complex"]
+      LOCK["router.py<br/>asyncio inference lock"]
+      CHAT --> CLASS --> LOCK
+    end
+
+    CM["ConfigMap llm-router-config<br/>models, limits, OLLAMA_THINK"]
+  end
+
+  subgraph HOST["macOS host — not in cluster"]
+    direction TB
+    OLLAMA["Ollama REST API<br/>host.minikube.internal:11434"]
+    FAST["qwen3:0.6b<br/>general / fast chat"]
+    ADV["qwen3:1.7b<br/>advanced / technical"]
+    METAL["Apple M2 Metal GPU"]
+  end
+
+  USER --> PF_UI
+  USER -.-> PF_API
+  PF_UI --> SVC_UI --> POD_UI
+  PF_API -.-> SVC_R
+  POD_UI -->|"HTTP POST /chat<br/>cluster DNS"| SVC_R
+  SVC_R --> POD_R --> CHAT
+  CM -.-> POD_R
+
+  LOCK -->|"route fast"| OLLAMA
+  LOCK -->|"route complex"| OLLAMA
+  OLLAMA --> FAST
+  OLLAMA --> ADV
+  OLLAMA --> METAL
+
+  POD_UI -.->|"response + model + reason"| USER
